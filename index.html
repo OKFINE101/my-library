@@ -62,11 +62,14 @@ main{padding:6px max(4vw,16px) 40px}
 .bar i{display:block;height:100%;background:var(--red)}
 .pp{font-size:13px;color:var(--mute)}
 .ft{display:block;width:100%;border:0;background:none;padding:0;text-align:start}
-.stack{display:block;position:relative;aspect-ratio:2/3;margin:0 10px 0 0}
+.stack{display:block;position:relative;aspect-ratio:2/3;margin:6px 8px 0;isolation:isolate}
 .stack img,.stack .none{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:6px;background:var(--line);box-shadow:0 8px 18px var(--shade)}
-.stack img:nth-child(2){transform:translate(5px,-5px);z-index:-1;filter:brightness(.8)}
-.stack img:nth-child(3){transform:translate(10px,-10px);z-index:-2;filter:brightness(.6)}
-.stack .badge{position:absolute;right:-6px;bottom:8px;background:var(--red);color:#fff;font-weight:800;font-size:13px;border-radius:20px;padding:2px 9px;z-index:2}
+.stack .s0{z-index:3}
+.stack .s1{z-index:2;transform:rotate(-5deg) translateX(-5px);filter:brightness(.82)}
+.stack .s2{z-index:1;transform:rotate(5deg) translateX(7px);filter:brightness(.65)}
+.stack .none{border:2px dashed var(--mute);background:none;box-shadow:none}
+.stack .badge{position:absolute;right:-8px;bottom:8px;background:var(--red);color:#fff;font-weight:800;font-size:13px;border-radius:20px;padding:2px 9px;z-index:4}
+.ft:active .stack{transform:scale(.97);transition:transform .12s}
 .ft .t{margin-top:10px}
 .lock .stack{background:var(--ink);border-radius:6px;display:grid;place-items:center;box-shadow:0 8px 18px var(--shade)}
 .lock .stack svg{width:42%;color:var(--bg)}
@@ -107,9 +110,8 @@ main{padding:6px max(4vw,16px) 40px}
 .rd{position:fixed;inset:0;background:#000;color:#fff;z-index:30}
 .rs{position:absolute;inset:0;display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none}
 .rs::-webkit-scrollbar{display:none}
-.pg{flex:0 0 100%;width:100%;height:100%;scroll-snap-align:center;scroll-snap-stop:always;position:relative;overflow:hidden}
-.pg img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;user-select:none;-webkit-user-select:none}
-.pg img:not([src]){visibility:hidden}
+.pg{flex:0 0 100%;height:100%;scroll-snap-align:center;scroll-snap-stop:always;display:grid;place-items:center}
+.pg img{max-width:100%;max-height:100%;object-fit:contain;user-select:none;-webkit-user-select:none}
 .rtop,.rbot{position:absolute;left:0;right:0;display:flex;align-items:center;gap:10px;padding:10px max(14px,env(safe-area-inset-left));background:rgba(15,15,15,.88);transition:opacity .2s}
 .rtop{top:0;padding-top:calc(10px + env(safe-area-inset-top))}
 .rbot{bottom:0;padding-bottom:calc(10px + env(safe-area-inset-bottom))}
@@ -176,7 +178,36 @@ async function bioCheck(f){
   try{const a=await navigator.credentials.get({publicKey:{challenge:rnd(32),allowCredentials:[{type:'public-key',id:unb64(f.bio),transports:['internal','hybrid']}],userVerification:'required',timeout:60000}});
     const d=new Uint8Array(a.response.authenticatorData);return !!(d[32]&4)}catch{return false}
 }
-function unlockWith(f){S.open.add(f.id);S.folder=f.id;S.q='';$('#q').value='';close();scrollTo(0,0);render()}
+function unlockWith(f){S.open.add(f.id);close();openFolder(f)}
+
+/* ---------- folder animations: stack spreads out / gathers back ---------- */
+const calm=matchMedia('(prefers-reduced-motion: reduce)');
+const EASE='cubic-bezier(.2,.85,.25,1)';
+const tileOf=id=>[...document.querySelectorAll('#main .ft')].find(t=>t.dataset.id===id);
+function fly(el,from,to,{delay=0,rot=0,fade=false,end='none',dur=620}={}){
+  const dx=(from.left+from.width/2)-(to.left+to.width/2),dy=(from.top+from.height/2)-(to.top+to.height/2);
+  const sx=from.width/to.width,sy=from.height/to.height;
+  return el.animate([{transform:`translate(${dx}px,${dy}px) scale(${sx},${sy}) rotate(${rot}deg)`,opacity:fade?0:1},{transform:end,opacity:1}],{duration:dur,delay,easing:EASE,fill:'backwards'});
+}
+function openFolder(f){
+  const tile=tileOf(f.id),base=tile?.querySelector('.stack')?.getBoundingClientRect();
+  const from=[...(tile?.querySelectorAll('.stack img')||[])].map(im=>({r:im.getBoundingClientRect(),rot:im.classList.contains('s1')?-5:im.classList.contains('s2')?5:0}));
+  S.folder=f.id;S.q='';$('#q').value='';scrollTo(0,0);render();
+  if(!base||calm.matches)return;
+  const cards=[...document.querySelectorAll('#main .cv')];
+  cards.forEach((c,i)=>{const s=from[i];fly(c,s?s.r:base,c.getBoundingClientRect(),{delay:Math.min(i,14)*45,rot:s?s.rot:(i%2?-4:4),fade:!s})});
+  document.querySelectorAll('#main .fhead,#main .sec,#main .bk .meta,#main .bk .bar,#main .bk .pp,#main .empty').forEach((el,i)=>
+    el.animate([{opacity:0,transform:'translateY(10px)'},{opacity:1,transform:'none'}],{duration:420,delay:220+Math.min(i,40)*10,easing:'ease-out',fill:'backwards'}));
+}
+function closeFolder(){
+  const fid=S.folder,from=[...document.querySelectorAll('#main .cv')].slice(0,3).map(c=>c.getBoundingClientRect());
+  S.folder=null;render();
+  const tile=tileOf(fid);if(!tile||calm.matches)return;
+  tile.scrollIntoView({block:'center'});
+  tile.querySelectorAll('.stack img').forEach((im,i)=>{if(!from[i])return;const end=getComputedStyle(im).transform;
+    fly(im,from[i],im.getBoundingClientRect(),{delay:(2-i)*50,end:end==='none'?'none':end})});
+  document.querySelectorAll('#main .ft,#main .sec,#main .cont,#main .bk').forEach(el=>{if(el!==tile)el.animate([{opacity:0},{opacity:1}],{duration:380,delay:180,easing:'ease-out',fill:'backwards'})});
+}
 
 /* ---------- render ---------- */
 const card=b=>{const n=b.count||0,p=Math.min(n,(b.page||0)+1),pct=n?Math.round(p/n*100):0;
@@ -185,7 +216,7 @@ const card=b=>{const n=b.count||0,p=Math.min(n,(b.page||0)+1),pct=n?Math.round(p
   <div class="bar"><i style="width:${b.read?pct:0}%"></i></div><span class="pp">${b.read?`Page ${p} of ${n}`:`${n} pages · new`}</span></article>`};
 const ftile=f=>{const bs=S.books.filter(b=>b.folder===f.id).sort(byTitle);
   if(locked(f.id))return `<button class="ft lock" data-act="fopen" data-id="${esc(f.id)}"><span class="stack">${lockSvg}</span><span class="t">${esc(f.name)}</span><span class="pp">Private · tap to unlock</span></button>`;
-  const imgs=bs.slice(0,3).map(b=>`<img src="${esc(coverURL(b))}" alt="">`).join('')||'<span class="none"></span>';
+  const imgs=bs.slice(0,3).map((b,i)=>`<img class="s${i}" src="${esc(coverURL(b))}" alt="">`).join('')||'<span class="none"></span>';
   return `<button class="ft" data-act="fopen" data-id="${esc(f.id)}"><span class="stack">${imgs}<span class="badge">${bs.length}</span></span><span class="t">${esc(f.name)}</span><span class="pp">${bs.length} book${bs.length==1?'':'s'}${f.hidden?' · unlocked':''}</span></button>`};
 const empty=(t,s)=>`<div class="empty"><svg viewBox="0 0 120 80" aria-hidden="true"><rect x="14" y="10" width="26" height="62" rx="3" fill="var(--line)"/><rect x="44" y="4" width="26" height="68" rx="3" fill="var(--red)"/><rect x="74" y="16" width="26" height="56" rx="3" fill="var(--line)"/><rect x="6" y="72" width="108" height="5" rx="2" fill="var(--mute)"/></svg><b>${esc(t)}</b>${esc(s)}</div>`;
 
@@ -392,14 +423,7 @@ const rs=$('#rs'),rd=$('#rd');
 let R=null,saveT=0;
 const rtl=()=>{try{return localStorage.getItem('ml.dir')!=='ltr'}catch{return true}};
 const dirLabel=()=>$('#rdir').textContent=rtl()?'Right to left':'Left to right';
-let hold=null,holdT=0;
-const io=new IntersectionObserver(es=>{if(hold!==null)return;for(const e of es)if(e.isIntersecting&&R)setPage(+e.target.dataset.i)},{root:rs,threshold:.6});
-/* turning the iPad: keep the same page centred once the screen settles */
-function keepPage(){if(!R)return;if(hold===null)hold=R.i;clearTimeout(holdT);
-  holdT=setTimeout(()=>{if(R)requestAnimationFrame(()=>{go(hold,false);requestAnimationFrame(()=>{if(R)go(hold,false);hold=null})});else hold=null},150)}
-addEventListener('resize',keepPage);
-addEventListener('orientationchange',keepPage);
-screen.orientation?.addEventListener?.('change',keepPage);
+const io=new IntersectionObserver(es=>{for(const e of es)if(e.isIntersecting&&R)setPage(+e.target.dataset.i)},{root:rs,threshold:.6});
 function openBook(id){
   const b=S.books.find(x=>x.id===id);if(!b||locked(b.folder))return;
   R={b,i:Math.min(b.page||0,b.count-1),urls:new Map()};
@@ -441,11 +465,11 @@ document.addEventListener('click',e=>{
     case 'add':return addSheet();
     case 'newfolder':return folderSheet(null);
     case 'close':return close();
-    case 'home':S.folder=null;return render();
+    case 'home':return S.folder?closeFolder():render();
     case 'read':return openBook(id);
     case 'bedit':{const b=S.books.find(x=>x.id===id);return b&&bookSheet(b)}
     case 'fopen':{const f=fById(id);if(!f)return;
-      if(locked(f.id)){if(f.bio&&canBio){bioCheck(f).then(ok=>ok?unlockWith(f):unlockSheet(f));return}return unlockSheet(f)}S.folder=f.id;S.q='';$('#q').value='';scrollTo(0,0);return render()}
+      if(locked(f.id)){if(f.bio&&canBio){bioCheck(f).then(ok=>ok?unlockWith(f):unlockSheet(f));return}return unlockSheet(f)}return openFolder(f)}
     case 'fedit':return folderSheet(fById(S.folder));
     case 'relock':S.open.delete(S.folder);S.folder=null;return render();
   }
