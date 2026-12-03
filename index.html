@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="My Library">
+<meta name="theme-color" content="#121212">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>My Library</title>
+<style>
+/* VOICE: quiet, personal, a reading nook
+   IDEA: a manga shelf — covers face out, ink on paper, one red stamp
+   PICTURE: the cover wall itself
+   COLOUR and TYPE: paper white / ink black, red #e0261b accent; system sans, heavy titles
+   LAYOUT: header, search, continue strip, folders, books; full-screen reader */
+:root{--bg:#f6f4ef;--card:#fff;--ink:#151515;--mute:#6d685f;--line:#e2ddd3;--red:#e0261b;--shade:rgba(0,0,0,.08)}
+@media(prefers-color-scheme:dark){:root{--bg:#111;--card:#1c1c1c;--ink:#f2efe9;--mute:#9e988d;--line:#2c2c2c;--shade:rgba(0,0,0,.5)}}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+[hidden]{display:none!important}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:22px max(4vw,16px) 10px}
+.top h1{margin:0;font-size:clamp(30px,5vw,44px);line-height:1.05;font-weight:900;letter-spacing:-.02em;flex:1 1 auto;display:flex;align-items:center;gap:10px}
+.top h1 i{width:14px;height:34px;background:var(--red);border-radius:2px;display:inline-block}
+.btn{min-height:44px;padding:0 18px;border:0;border-radius:12px;background:var(--ink);color:var(--bg);font-weight:700}
+.btn.red{background:var(--red);color:#fff}
+.ghost{min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:12px;background:var(--card);font-weight:600}
+.search{padding:0 max(4vw,16px) 6px}
+.search input{width:100%;min-height:46px;border:1px solid var(--line);border-radius:12px;background:var(--card);padding:0 14px;font-size:16px}
+</style>
+<header class="top">
+  <h1><i aria-hidden="true"></i>My Library</h1>
+  <button class="ghost" data-act="newfolder">New folder</button>
+  <button class="btn red" data-act="add">Add books</button>
+</header>
+<div class="search"><input id="q" type="search" placeholder="Search your books" autocomplete="off" aria-label="Search your books"></div>
+
+<style>
+main{padding:6px max(4vw,16px) 40px}
+.sec{font-size:20px;font-weight:800;margin:22px 0 12px;display:flex;align-items:baseline;gap:8px}
+.sec small{font-size:14px;color:var(--mute);font-weight:500}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:22px 16px}
+.cv{display:block;width:100%;aspect-ratio:2/3;border:0;padding:0;border-radius:6px;overflow:hidden;background:var(--line);box-shadow:0 1px 0 var(--line),0 8px 18px var(--shade);position:relative}
+.cv img{width:100%;height:100%;object-fit:cover;display:block}
+.bk .meta{display:flex;align-items:flex-start;gap:2px;margin-top:8px}
+.bk .t,.ft .t{font-weight:700;font-size:14px;line-height:1.3;flex:1;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-align:start}
+.dots{border:0;background:none;width:36px;height:36px;margin:-6px -8px 0 0;border-radius:10px;font-size:20px;line-height:1;color:var(--mute)}
+.bar{height:4px;border-radius:2px;background:var(--line);margin-top:6px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--red)}
+.pp{font-size:13px;color:var(--mute)}
+.ft{display:block;width:100%;border:0;background:none;padding:0;text-align:start}
+.stack{display:block;position:relative;aspect-ratio:2/3;margin:0 10px 0 0}
+.stack img,.stack .none{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:6px;background:var(--line);box-shadow:0 8px 18px var(--shade)}
+.stack img:nth-child(2){transform:translate(5px,-5px);z-index:-1;filter:brightness(.8)}
+.stack img:nth-child(3){transform:translate(10px,-10px);z-index:-2;filter:brightness(.6)}
+.stack .badge{position:absolute;right:-6px;bottom:8px;background:var(--red);color:#fff;font-weight:800;font-size:13px;border-radius:20px;padding:2px 9px;z-index:2}
+.ft .t{margin-top:10px}
+.lock .stack{background:var(--ink);border-radius:6px;display:grid;place-items:center;box-shadow:0 8px 18px var(--shade)}
+.lock .stack svg{width:42%;color:var(--bg)}
+.cont{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(260px,340px);gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:6px}
+.cc{scroll-snap-align:start;display:flex;gap:14px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;text-align:start}
+.cc img{width:64px;aspect-ratio:2/3;object-fit:cover;border-radius:4px;flex:none;background:var(--line)}
+.cc b{display:block;line-height:1.25}
+.fhead{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:10px}
+.fhead h2{flex:1 1 220px;margin:0;font-size:26px;line-height:1.1}
+.empty{text-align:center;padding:48px 16px;color:var(--mute)}
+.empty b{display:block;color:var(--ink);font-size:20px;margin-bottom:6px}
+.empty svg{width:120px;margin-bottom:14px}
+.foot{color:var(--mute);font-size:13px;margin-top:40px}
+</style>
+<main id="main"><p class="empty">Opening your library…</p></main>
+
+<style>
+.veil{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center;z-index:20}
+.sheet{width:min(520px,100%);max-height:92vh;overflow:auto;background:var(--card);border-radius:18px 18px 0 0;padding:22px 20px calc(22px + env(safe-area-inset-bottom))}
+@media(min-width:700px){.veil{align-items:center}.sheet{border-radius:18px}}
+.sheet h3{margin:0 0 14px;font-size:22px}
+.sheet label{display:block;font-weight:600;font-size:15px;margin:12px 0}
+.sheet input:not([type=checkbox]),.sheet select{display:block;width:100%;margin-top:6px;min-height:46px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:0 12px;font-size:16px}
+.sheet input[type=file]{padding:10px 12px}
+.sheet .chk{display:flex;gap:10px;align-items:center}
+.sheet .chk input{width:22px;height:22px;accent-color:var(--red)}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+.note{color:var(--mute);font-size:14px;margin:0 0 6px}
+.err{color:var(--red);font-weight:600;min-height:1em;margin:8px 0 0}
+.danger{color:var(--red);border-color:var(--red)}
+.prog .bar{height:8px}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:12px;font-weight:600;z-index:40}
+</style>
+<div id="sheet" class="veil" hidden><div class="sheet" id="sh" role="dialog" aria-modal="true"></div></div>
+<div id="toast" class="toast" hidden></div>
+
+<style>
+.rd{position:fixed;inset:0;background:#000;color:#fff;z-index:30}
+.rs{position:absolute;inset:0;display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none}
+.rs::-webkit-scrollbar{display:none}
+.pg{flex:0 0 100%;height:100%;scroll-snap-align:center;scroll-snap-stop:always;display:grid;place-items:center}
+.pg img{max-width:100%;max-height:100%;object-fit:contain;user-select:none;-webkit-user-select:none}
+.rtop,.rbot{position:absolute;left:0;right:0;display:flex;align-items:center;gap:10px;padding:10px max(14px,env(safe-area-inset-left));background:rgba(15,15,15,.88);transition:opacity .2s}
+.rtop{top:0;padding-top:calc(10px + env(safe-area-inset-top))}
+.rbot{bottom:0;padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+.rd.bare .rtop,.rd.bare .rbot{opacity:0;pointer-events:none}
+.rtop span{flex:1;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rd button{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid #444;background:#1f1f1f;color:#fff;font-weight:600}
+.rbot input{flex:1;accent-color:var(--red);height:44px}
+.rbot span{font-variant-numeric:tabular-nums;white-space:nowrap;min-width:84px;text-align:end}
+</style>
+<div id="rd" class="rd" hidden>
+  <div id="rs" class="rs"></div>
+  <div class="rtop"><button id="rx">Close</button><span id="rt"></span><button id="rdir"></button></div>
+  <div class="rbot"><input id="rr" type="range" min="1" value="1" aria-label="Page"><span id="rn"></span></div>
+</div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const coll=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
+const IMG=/\.(jpe?g|png|webp|gif|avif|bmp)$/i;
+const JUNK=/(^|\/)(__MACOSX|\.)/;
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+const fmt=n=>n>=1e9?(n/1e9).toFixed(1)+' GB':n>=1e6?Math.round(n/1e6)+' MB':Math.round(n/1e3)+' KB';
+const lockSvg='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+
+/* ---------- storage (IndexedDB, on this device) ---------- */
+const idb=new Promise((ok,no)=>{const r=indexedDB.open('mylibrary',1);
+  r.onupgradeneeded=()=>{const d=r.result;d.createObjectStore('books',{keyPath:'id'});d.createObjectStore('folders',{keyPath:'id'});d.createObjectStore('pages')};
+  r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+const tx=async(store,mode,fn)=>{const d=await idb;return new Promise((ok,no)=>{const t=d.transaction(store,mode);let out;const q=fn(t.objectStore(store));if(q)q.onsuccess=()=>out=q.result;t.oncomplete=()=>ok(out);t.onerror=t.onabort=()=>no(t.error)})};
+const getAll=s=>tx(s,'readonly',st=>st.getAll());
+const put=(s,v,k)=>tx(s,'readwrite',st=>st.put(v,k));
+const del=(s,k)=>tx(s,'readwrite',st=>st.delete(k));
+const getPage=(id,i)=>tx('pages','readonly',st=>st.get(id+':'+i));
+const delPages=id=>tx('pages','readwrite',st=>st.delete(IDBKeyRange.bound(id+':',id+':￿')));
+
+/* ---------- state ---------- */
+const S={books:[],folders:[],folder:null,q:'',open:new Set(),urls:new Map()};
+const fById=id=>S.folders.find(f=>f.id===id);
+const locked=fid=>{const f=fById(fid);return !!(f&&f.hidden&&!S.open.has(f.id))};
+const byTitle=(a,b)=>coll.compare(a.title,b.title);
+const coverURL=b=>{if(!b.cover)return '';let u=S.urls.get(b.id);if(!u){u=URL.createObjectURL(b.cover);S.urls.set(b.id,u)}return u};
+const forget=id=>{const u=S.urls.get(id);if(u){URL.revokeObjectURL(u);S.urls.delete(id)}};
+
+/* ---------- password ---------- */
+const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
+const sha=async s=>hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)));
+const mkpass=async pw=>{const salt=hex(crypto.getRandomValues(new Uint8Array(16)));return{salt,hash:await sha(salt+':'+pw)}};
+
+/* ---------- render ---------- */
+const card=b=>{const n=b.count||0,p=Math.min(n,(b.page||0)+1),pct=n?Math.round(p/n*100):0;
+  return `<article class="bk"><button class="cv" data-act="read" data-id="${esc(b.id)}" aria-label="Read ${esc(b.title)}"><img src="${esc(coverURL(b))}" alt=""></button>
+  <div class="meta"><span class="t">${esc(b.title)}</span><button class="dots" data-act="bedit" data-id="${esc(b.id)}" aria-label="Options for ${esc(b.title)}">⋯</button></div>
+  <div class="bar"><i style="width:${b.read?pct:0}%"></i></div><span class="pp">${b.read?`Page ${p} of ${n}`:`${n} pages · new`}</span></article>`};
+const ftile=f=>{const bs=S.books.filter(b=>b.folder===f.id).sort(byTitle);
+  if(locked(f.id))return `<button class="ft lock" data-act="fopen" data-id="${esc(f.id)}"><span class="stack">${lockSvg}</span><span class="t">${esc(f.name)}</span><span class="pp">Private · tap to unlock</span></button>`;
+  const imgs=bs.slice(0,3).map(b=>`<img src="${esc(coverURL(b))}" alt="">`).join('')||'<span class="none"></span>';
+  return `<button class="ft" data-act="fopen" data-id="${esc(f.id)}"><span class="stack">${imgs}<span class="badge">${bs.length}</span></span><span class="t">${esc(f.name)}</span><span class="pp">${bs.length} book${bs.length==1?'':'s'}${f.hidden?' · unlocked':''}</span></button>`};
+const empty=(t,s)=>`<div class="empty"><svg viewBox="0 0 120 80" aria-hidden="true"><rect x="14" y="10" width="26" height="62" rx="3" fill="var(--line)"/><rect x="44" y="4" width="26" height="68" rx="3" fill="var(--red)"/><rect x="74" y="16" width="26" height="56" rx="3" fill="var(--line)"/><rect x="6" y="72" width="108" height="5" rx="2" fill="var(--mute)"/></svg><b>${esc(t)}</b>${esc(s)}</div>`;
+
+async function render(){
+  const main=$('#main');
+  if(S.folder){
+    const f=fById(S.folder);
+    if(!f||locked(f.id)){S.folder=null;return render()}
+    const bs=S.books.filter(b=>b.folder===f.id).sort(byTitle);
+    main.innerHTML=`<div class="fhead"><button class="ghost" data-act="home">← Library</button><h2>${esc(f.name)}</h2>${f.hidden?'<button class="ghost" data-act="relock">Lock</button>':''}<button class="ghost" data-act="fedit">Edit folder</button></div>
+      <h3 class="sec">${bs.length} book${bs.length==1?'':'s'}</h3>`+(bs.length?`<div class="grid">${bs.map(card).join('')}</div>`:empty('Nothing in here yet','Tap Add books and choose this folder.'));
+    return;
+  }
+  const q=S.q.trim().toLowerCase();
+  const vis=S.books.filter(b=>!locked(b.folder));
+  if(q){
+    const bs=vis.filter(b=>b.title.toLowerCase().includes(q)||(fById(b.folder)?.name||'').toLowerCase().includes(q)).sort(byTitle);
+    main.innerHTML=`<h2 class="sec">Results <small>${bs.length}</small></h2>`+(bs.length?`<div class="grid">${bs.map(card).join('')}</div>`:empty('No matches','Try part of a title or a folder name.'));
+    return;
+  }
+  if(!S.books.length&&!S.folders.length){main.innerHTML=empty('Your shelf is empty','Tap Add books to bring in CBZ, CBR, PDF or EPUB comics. Covers appear automatically.');return foot()}
+  const recent=vis.filter(b=>b.read&&(b.page||0)<(b.count||1)-1).sort((a,b)=>b.read-a.read).slice(0,8);
+  const fs=[...S.folders].sort((a,b)=>coll.compare(a.name,b.name));
+  const loose=S.books.filter(b=>!fById(b.folder)).sort(byTitle);
+  main.innerHTML=
+    (recent.length?`<h2 class="sec">Continue reading</h2><div class="cont">${recent.map(b=>`<button class="cc" data-act="read" data-id="${esc(b.id)}"><img src="${esc(coverURL(b))}" alt=""><span><b>${esc(b.title)}</b><span class="pp">Page ${(b.page||0)+1} of ${b.count}</span></span></button>`).join('')}</div>`:'')+
+    (fs.length?`<h2 class="sec">Folders <small>${fs.length}</small></h2><div class="grid">${fs.map(ftile).join('')}</div>`:'')+
+    (loose.length?`<h2 class="sec">Books <small>${loose.length}</small></h2><div class="grid">${loose.map(card).join('')}</div>`:'');
+  foot();
+}
+async function foot(){
+  try{const e=await navigator.storage.estimate();const p=document.createElement('p');p.className='foot';
+    p.textContent=`${S.books.length} book${S.books.length==1?'':'s'} · ${fmt(e.usage||0)} used on this iPad`;$('#main').append(p)}catch{}
+}
+
+/* ---------- sheets ---------- */
+let busy=false;
+function sheet(html){$('#sh').innerHTML=html;$('#sheet').hidden=false;const i=$('#sh').querySelector('input:not([type=checkbox]):not([type=file])');if(i&&matchMedia('(pointer:fine)').matches)i.focus()}
+function close(){if(busy)return;$('#sheet').hidden=true;$('#sh').innerHTML=''}
+const err=m=>{const e=$('#er');if(e)e.textContent=m;return false};
+let tt;function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,2600)}
+const folderOpts=sel=>`<option value="">No folder</option>`+[...S.folders].sort((a,b)=>coll.compare(a.name,b.name)).map(f=>`<option value="${esc(f.id)}"${f.id===sel?' selected':''}>${esc(f.name)}${f.hidden?' (private)':''}</option>`).join('');
+
+function addSheet(){
+  sheet(`<h3>Add books</h3><p class="note">CBZ, CBR, CB7, PDF, comic EPUB or images. Pick several volumes at once. The first page of each becomes its cover.</p>
+  <label>Files<input id="af" type="file" multiple></label>
+  <label>Put in folder<select id="as">${folderOpts(S.folder||'')}</select></label>
+  <div class="prog" id="ap" hidden><div class="bar"><i id="apb" style="width:0"></i></div><span class="pp" id="apt"></span></div>
+  <p class="err" id="er"></p>
+  <div class="row"><button class="btn red" id="go">Add to library</button><button class="ghost" data-act="close">Cancel</button></div>`);
+  $('#go').onclick=()=>ingest([...$('#af').files],$('#as').value);
+}
+
+function folderSheet(f){
+  const isNew=!f;
+  sheet(`<h3>${isNew?'New folder':'Edit folder'}</h3>
+  <label>Name<input id="fn" maxlength="80" value="${esc(f?.name||'')}" placeholder="Chainsaw Man"></label>
+  <label class="chk"><input type="checkbox" id="fh"${f?.hidden?' checked':''}> Private: hide covers behind a password</label>
+  <div id="pw"${f?.hidden?'':' hidden'}>
+    <label>${f?.hidden?'New password (leave blank to keep)':'Password'}<input id="p1" type="password" autocomplete="new-password"></label>
+    <label>Type it again<input id="p2" type="password" autocomplete="new-password"></label>
+    <p class="note">There's no way to recover a forgotten password, so pick one you'll remember.</p>
+  </div>
+  <p class="err" id="er"></p>
+  <div class="row"><button class="btn red" id="go">${isNew?'Create folder':'Save'}</button><button class="ghost" data-act="close">Cancel</button>${isNew?'':'<button class="ghost danger" id="fdel">Delete folder</button>'}</div>`);
+  $('#fh').onchange=e=>$('#pw').hidden=!e.target.checked;
+  $('#go').onclick=async()=>{
+    const name=$('#fn').value.trim();if(!name)return err('Give the folder a name.');
+    const d={...(f||{id:uid(),created:Date.now()}),name};
+    const want=$('#fh').checked,a=$('#p1').value,b2=$('#p2').value;
+    if(want){
+      if(a||!f?.hidden){if(a.length<4)return err('Use at least 4 characters.');if(a!==b2)return err("The two passwords don't match.");Object.assign(d,await mkpass(a))}
+      d.hidden=true;
+    }else{d.hidden=false;delete d.salt;delete d.hash}
+    await put('folders',d);S.folders=S.folders.filter(x=>x.id!==d.id).concat(d);
+    if(d.hidden)S.open.add(d.id);
+    close();render();toast(isNew?'Folder created':'Folder saved');
+  };
+  if(!isNew){let armed=false;$('#fdel').onclick=async e=>{
+    if(!armed){armed=true;e.target.textContent='Tap again: books move to Library';return}
+    for(const b of S.books.filter(b=>b.folder===f.id)){b.folder='';await put('books',b)}
+    await del('folders',f.id);S.folders=S.folders.filter(x=>x.id!==f.id);S.folder=null;close();render();toast('Folder deleted, books kept')}}
+}
+
+function unlockSheet(f){
+  sheet(`<h3>${lockSvg.replace('<svg','<svg style="width:22px;vertical-align:-3px;margin-right:6px"')}${esc(f.name)}</h3><p class="note">This folder is private.</p>
+  <form id="uf"><label>Password<input id="up" type="password" autocomplete="current-password"></label><p class="err" id="er"></p>
+  <div class="row"><button class="btn red">Unlock</button><button type="button" class="ghost" data-act="close">Cancel</button></div></form>`);
+  setTimeout(()=>$('#up')?.focus(),50);
+  $('#uf').onsubmit=async e=>{e.preventDefault();
+    if(await sha(f.salt+':'+$('#up').value)===f.hash){S.open.add(f.id);S.folder=f.id;close();render()}
+    else{$('#up').value='';err('Wrong password.')}};
+}
+
+function bookSheet(b){
+  sheet(`<h3>Book options</h3>
+  <label>Title<input id="bt" maxlength="200" value="${esc(b.title)}"></label>
+  <label>Folder<select id="bf">${folderOpts(b.folder)}</select></label>
+  <p class="err" id="er"></p>
+  <div class="row"><button class="btn red" id="go">Save</button><button class="ghost" id="bun">Mark unread</button><button class="ghost" id="bex">Export as CBZ</button><button class="ghost danger" id="bdel">Delete</button></div>`);
+  $('#go').onclick=async()=>{const t=$('#bt').value.trim();if(!t)return err('Title can’t be empty.');b.title=t;b.folder=$('#bf').value;await put('books',b);close();render();toast('Saved')};
+  $('#bun').onclick=async()=>{b.page=0;b.read=0;await put('books',b);close();render();toast('Back to page 1')};
+  $('#bex').onclick=()=>exportBook(b);
+  let armed=false;$('#bdel').onclick=async e=>{
+    if(!armed){armed=true;e.target.textContent='Tap again to delete';return}
+    await delPages(b.id);await del('books',b.id);forget(b.id);S.books=S.books.filter(x=>x.id!==b.id);close();render();toast('Book deleted')};
+}
+
+/* ---------- import ---------- */
+const libs={};
+const loadScript=src=>libs[src]||=new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>no(new Error('A reader component failed to load.'));document.head.append(s)});
+const MIME={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',gif:'image/gif',avif:'image/avif',bmp:'image/bmp'};
+const typed=(b,name)=>b.type?b:new Blob([b],{type:MIME[(name.split('.').pop()||'').toLowerCase()]||'image/jpeg'});
+let archiveReady=null;
+async function pagesOf(f){
+  const n=f.name.toLowerCase();
+  if(/\.(cbz|zip|epub)$/.test(n)){
+    await loadScript('jszip.min.js');
+    try{const z=await JSZip.loadAsync(f);
+      const es=Object.values(z.files).filter(e=>!e.dir&&IMG.test(e.name)&&!JUNK.test(e.name)).sort((a,b)=>coll.compare(a.name,b.name));
+      if(es.length)return es.map(e=>async()=>typed(await e.async('blob'),e.name));
+    }catch(e){if(/\.epub$/.test(n))throw new Error(`Couldn't open “${f.name}”.`)}
+  }
+  if(/\.(cbz|zip|cbr|rar|cb7|7z|cbt|tar)$/.test(n)){
+    const {Archive}=await import('./libarchive.js');
+    archiveReady||=Archive.init({workerUrl:new URL('worker-bundle.js',location.href).href});
+    const a=await Archive.open(f);const tree=await a.extractFiles();const out=[];
+    (function walk(o,p){for(const [k,v] of Object.entries(o)){const path=p+k;if(v instanceof Blob){if(IMG.test(k)&&!JUNK.test(path))out.push({path,v})}else if(v&&typeof v==='object')walk(v,path+'/')}})(tree,'');
+    out.sort((x,y)=>coll.compare(x.path,y.path));
+    return out.map(o=>async()=>typed(o.v,o.path));
+  }
+  if(/\.pdf$/.test(n)){
+    await loadScript('pdf.min.js');
+    pdfjsLib.GlobalWorkerOptions.workerSrc='pdf.worker.min.js';
+    const pdf=await pdfjsLib.getDocument({data:new Uint8Array(await f.arrayBuffer())}).promise;
+    return Array.from({length:pdf.numPages},(_,i)=>async()=>{
+      const pg=await pdf.getPage(i+1);const v0=pg.getViewport({scale:1});const v=pg.getViewport({scale:Math.min(3,1800/v0.width)});
+      const c=document.createElement('canvas');c.width=Math.floor(v.width);c.height=Math.floor(v.height);
+      await pg.render({canvasContext:c.getContext('2d'),viewport:v}).promise;pg.cleanup();
+      const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.88));c.width=c.height=0;return b});
+  }
+  if(IMG.test(n))return [async()=>f];
+  throw new Error(`“${f.name}” isn't a file type My Library can open.`);
+}
+async function makeCover(blob){
+  try{const bm=await createImageBitmap(blob);const w=360,h=Math.round(bm.height*w/bm.width);
+    const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(bm,0,0,w,h);bm.close?.();
+    return await new Promise(r=>c.toBlob(r,'image/jpeg',.82))||blob}catch{return blob}
+}
+async function ingest(files,folder){
+  if(busy)return;
+  if(!files.length)return err('Choose at least one file.');
+  const imgs=files.filter(f=>IMG.test(f.name)).sort((a,b)=>coll.compare(a.name,b.name));
+  const jobs=files.filter(f=>!IMG.test(f.name)).map(f=>({title:f.name,f}));
+  if(imgs.length)jobs.push({title:imgs[0].name,imgs});
+  busy=true;$('#go').disabled=true;$('#ap').hidden=false;err('');
+  const status=(t,p)=>{$('#apt').textContent=t;$('#apb').style.width=Math.round(p*100)+'%'};
+  const fails=[];let added=0;
+  try{await navigator.storage?.persist?.()}catch{}
+  for(const [j,job] of jobs.entries()){
+    const title=job.title.replace(/\.[^.]+$/,'').replace(/[_]+/g,' ').trim().slice(0,200)||'Untitled';
+    const id=uid();let done=0;
+    try{
+      status(`Opening ${title}…`,0);
+      const get=job.imgs?job.imgs.map(f=>async()=>f):await pagesOf(job.f);
+      if(!get.length)throw new Error(`No pages found in “${title}”.`);
+      let cover=null;
+      for(let i=0;i<get.length;i++){
+        const b=await get[i]();if(i===0)cover=await makeCover(b);
+        await put('pages',b,id+':'+i);done=i+1;
+        status(`${title}: page ${i+1} of ${get.length}`+(jobs.length>1?` · book ${j+1} of ${jobs.length}`:''),(i+1)/get.length);
+      }
+      const rec={id,title,folder,count:get.length,page:0,read:0,added:Date.now(),cover};
+      await put('books',rec);S.books.push(rec);added++;
+    }catch(e){
+      fails.push(e&&e.name==='QuotaExceededError'?'Your iPad is out of space for this book.':(e?.message||`Couldn't import “${title}”.`));
+      if(done)try{await delPages(id)}catch{}
+    }
+  }
+  busy=false;
+  if(fails.length){$('#go').disabled=false;$('#ap').hidden=true;err(fails.join(' '));render();if(added)toast(`Added ${added} book${added==1?'':'s'}`);return}
+  close();render();toast(`Added ${added} book${added==1?'':'s'}`);
+}
+
+async function exportBook(b){
+  if(busy)return;busy=true;const btn=$('#bex');
+  try{
+    await loadScript('jszip.min.js');const z=new JSZip();const w=String(b.count).length;
+    for(let i=0;i<b.count;i++){const p=await getPage(b.id,i);if(!p)continue;const ext=(p.type.split('/')[1]||'jpg').replace('jpeg','jpg');z.file(`${String(i+1).padStart(w,'0')}.${ext}`,p);btn.textContent=`Packing ${i+1}/${b.count}`}
+    const blob=await z.generateAsync({type:'blob',compression:'STORE'});
+    const name=b.title.replace(/[^\p{L}\p{N} ._-]+/gu,'').trim()||'book';
+    const file=new File([blob],name+'.cbz',{type:'application/vnd.comicbook+zip'});
+    busy=false;
+    if(navigator.canShare?.({files:[file]})){btn.textContent='Share or save';btn.onclick=()=>navigator.share({files:[file]}).catch(()=>{})}
+    else{const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=file.name;a.click();btn.textContent='Downloaded'}
+  }catch{busy=false;btn.textContent='Export failed'}
+}
+
+/* ---------- reader ---------- */
+const rs=$('#rs'),rd=$('#rd');
+let R=null,saveT=0;
+const rtl=()=>{try{return localStorage.getItem('ml.dir')!=='ltr'}catch{return true}};
+const dirLabel=()=>$('#rdir').textContent=rtl()?'Right to left':'Left to right';
+const io=new IntersectionObserver(es=>{for(const e of es)if(e.isIntersecting&&R)setPage(+e.target.dataset.i)},{root:rs,threshold:.6});
+function openBook(id){
+  const b=S.books.find(x=>x.id===id);if(!b||locked(b.folder))return;
+  R={b,i:Math.min(b.page||0,b.count-1),urls:new Map()};
+  rs.dir=rtl()?'rtl':'ltr';dirLabel();
+  rs.innerHTML=Array.from({length:b.count},(_,i)=>`<div class="pg" data-i="${i}"><img alt="Page ${i+1}"></div>`).join('');
+  $('#rt').textContent=b.title;$('#rr').max=b.count;rd.hidden=false;rd.classList.remove('bare');document.body.style.overflow='hidden';
+  io.disconnect();rs.querySelectorAll('.pg').forEach(el=>io.observe(el));
+  b.read=Date.now();put('books',b);
+  requestAnimationFrame(()=>go(R.i,false));
+  setTimeout(()=>{if(R)rd.classList.add('bare')},2500);
+}
+function go(i,smooth){if(!R)return;i=Math.max(0,Math.min(R.b.count-1,i));const el=rs.children[i];
+  if(el)rs.scrollTo({left:el.offsetLeft-(rs.dir==='rtl'?0:0)-rs.clientLeft,behavior:smooth?'smooth':'auto'});
+  if(el&&rs.dir==='rtl')el.scrollIntoView({behavior:smooth?'smooth':'auto',block:'nearest',inline:'center'});
+  setPage(i)}
+async function feed(i){const r=R;if(!r)return;
+  for(let k=Math.max(0,i-2);k<=Math.min(r.b.count-1,i+4);k++){if(r.urls.has(k))continue;r.urls.set(k,'');
+    const blob=await getPage(r.b.id,k);if(R!==r)return;if(!blob)continue;const u=URL.createObjectURL(blob);r.urls.set(k,u);const im=rs.children[k]?.firstElementChild;if(im)im.src=u}
+  for(const [k,u] of r.urls)if(Math.abs(k-i)>8){if(u)URL.revokeObjectURL(u);r.urls.delete(k);const im=rs.children[k]?.firstElementChild;if(im)im.removeAttribute('src')}}
+function setPage(i){if(!R)return;R.i=i;feed(i);$('#rr').value=i+1;$('#rn').textContent=`${i+1} / ${R.b.count}`;clearTimeout(saveT);saveT=setTimeout(save,800)}
+async function save(r=R){if(!r)return;if(r.b.page===r.i)return;r.b.page=r.i;r.b.read=Date.now();try{await put('books',r.b)}catch{}}
+function closeReader(){if(!R)return;clearTimeout(saveT);const r=R;save(r);R=null;io.disconnect();for(const u of r.urls.values())if(u)URL.revokeObjectURL(u);rs.innerHTML='';rd.hidden=true;document.body.style.overflow='';render()}
+$('#rx').onclick=closeReader;
+$('#rdir').onclick=()=>{try{localStorage.setItem('ml.dir',rtl()?'ltr':'rtl')}catch{}const i=R.i;rs.dir=rtl()?'rtl':'ltr';dirLabel();requestAnimationFrame(()=>go(i,false))};
+$('#rr').oninput=e=>go(+e.target.value-1,false);
+rs.addEventListener('click',e=>{if(!R)return;const x=e.clientX/innerWidth;
+  if(x>.3&&x<.7){rd.classList.toggle('bare');return}
+  go(R.i+(((x>=.7)!==rtl())?1:-1),true)});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){if(!$('#sheet').hidden)close();else closeReader();return}
+  if(!R||!$('#sheet').hidden)return;
+  if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();go(R.i+(((e.key==='ArrowRight')!==rtl())?1:-1),true)}
+});
+
+/* ---------- events ---------- */
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-act]');if(!t)return;const id=t.dataset.id;
+  switch(t.dataset.act){
+    case 'add':return addSheet();
+    case 'newfolder':return folderSheet(null);
+    case 'close':return close();
+    case 'home':S.folder=null;return render();
+    case 'read':return openBook(id);
+    case 'bedit':{const b=S.books.find(x=>x.id===id);return b&&bookSheet(b)}
+    case 'fopen':{const f=fById(id);if(!f)return;if(locked(f.id))return unlockSheet(f);S.folder=f.id;S.q='';$('#q').value='';scrollTo(0,0);return render()}
+    case 'fedit':return folderSheet(fById(S.folder));
+    case 'relock':S.open.delete(S.folder);S.folder=null;return render();
+  }
+});
+$('#sheet').addEventListener('click',e=>{if(e.target.id==='sheet')close()});
+let qt;$('#q').addEventListener('input',e=>{clearTimeout(qt);qt=setTimeout(()=>{S.q=e.target.value;if(S.q)S.folder=null;render()},120)});
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState!=='hidden')return;
+  if(R)save(R);
+  if(!S.open.size)return;
+  if(R&&fById(R.b.folder)?.hidden)closeReader();
+  S.open.clear();if(!$('#sheet').hidden&&!busy)close();render();
+});
+
+/* ---------- start ---------- */
+(async()=>{
+  try{[S.books,S.folders]=await Promise.all([getAll('books'),getAll('folders')]);render()}
+  catch{$('#main').innerHTML=empty('Storage is unavailable','Open My Library in Safari (not a private tab) so it can keep your books.')}
+  if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+})();
+}
+</script>
+</body>
+</html>
