@@ -159,6 +159,24 @@ const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join(
 const sha=async s=>hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)));
 const mkpass=async pw=>{const salt=hex(crypto.getRandomValues(new Uint8Array(16)));return{salt,hash:await sha(salt+':'+pw)}};
 
+/* ---------- Face ID (passkey on this device) ---------- */
+const canBio=!!(window.PublicKeyCredential&&navigator.credentials&&window.isSecureContext);
+const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const unb64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+const rnd=n=>crypto.getRandomValues(new Uint8Array(n));
+async function bioSetup(name){
+  const c=await navigator.credentials.create({publicKey:{challenge:rnd(32),rp:{name:'My Library'},
+    user:{id:rnd(16),name:'My Library · '+name,displayName:'My Library · '+name},
+    pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],
+    authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required',residentKey:'preferred'},timeout:60000}});
+  return b64(c.rawId);
+}
+async function bioCheck(f){
+  try{const a=await navigator.credentials.get({publicKey:{challenge:rnd(32),allowCredentials:[{type:'public-key',id:unb64(f.bio),transports:['internal','hybrid']}],userVerification:'required',timeout:60000}});
+    const d=new Uint8Array(a.response.authenticatorData);return !!(d[32]&4)}catch{return false}
+}
+function unlockWith(f){S.open.add(f.id);S.folder=f.id;S.q='';$('#q').value='';close();scrollTo(0,0);render()}
+
 /* ---------- render ---------- */
 const card=b=>{const n=b.count||0,p=Math.min(n,(b.page||0)+1),pct=n?Math.round(p/n*100):0;
   return `<article class="bk"><button class="cv" data-act="read" data-id="${esc(b.id)}" aria-label="Read ${esc(b.title)}"><img src="${esc(coverURL(b))}" alt=""></button>
@@ -229,6 +247,7 @@ function folderSheet(f){
     <label>${f?.hidden?'New password (leave blank to keep)':'Password'}<input id="p1" type="password" autocomplete="new-password"></label>
     <label>Type it again<input id="p2" type="password" autocomplete="new-password"></label>
     <p class="note">There's no way to recover a forgotten password, so pick one you'll remember.</p>
+    ${canBio?`<label class="chk"><input type="checkbox" id="fb"${f?.bio?' checked':''}> Unlock with Face ID</label>`:''}
   </div>
   <p class="err" id="er"></p>
   <div class="row"><button class="btn red" id="go">${isNew?'Create folder':'Save'}</button><button class="ghost" data-act="close">Cancel</button>${isNew?'':'<button class="ghost danger" id="fdel">Delete folder</button>'}</div>`);
@@ -236,11 +255,12 @@ function folderSheet(f){
   $('#go').onclick=async()=>{
     const name=$('#fn').value.trim();if(!name)return err('Give the folder a name.');
     const d={...(f||{id:uid(),created:Date.now()}),name};
-    const want=$('#fh').checked,a=$('#p1').value,b2=$('#p2').value;
-    if(want){
-      if(a||!f?.hidden){if(a.length<4)return err('Use at least 4 characters.');if(a!==b2)return err("The two passwords don't match.");Object.assign(d,await mkpass(a))}
-      d.hidden=true;
-    }else{d.hidden=false;delete d.salt;delete d.hash}
+    const want=$('#fh').checked,a=$('#p1').value,b2=$('#p2').value,bio=want&&!!$('#fb')?.checked;
+    if(want&&(a||!f?.hidden)){if(a.length<4)return err('Use at least 4 characters.');if(a!==b2)return err("The two passwords don't match.")}
+    if(bio&&!d.bio){try{d.bio=await bioSetup(name)}catch{return err("Face ID wasn't set up. Try again, or untick Face ID to use just the password.")}}
+    if(!bio)delete d.bio;
+    if(want){if(a)Object.assign(d,await mkpass(a));d.hidden=true}
+    else{d.hidden=false;delete d.salt;delete d.hash}
     await put('folders',d);S.folders=S.folders.filter(x=>x.id!==d.id).concat(d);
     if(d.hidden)S.open.add(d.id);
     close();render();toast(isNew?'Folder created':'Folder saved');
@@ -254,11 +274,12 @@ function folderSheet(f){
 function unlockSheet(f){
   sheet(`<h3>${lockSvg.replace('<svg','<svg style="width:22px;vertical-align:-3px;margin-right:6px"')}${esc(f.name)}</h3><p class="note">This folder is private.</p>
   <form id="uf"><label>Password<input id="up" type="password" autocomplete="current-password"></label><p class="err" id="er"></p>
-  <div class="row"><button class="btn red">Unlock</button><button type="button" class="ghost" data-act="close">Cancel</button></div></form>`);
-  setTimeout(()=>$('#up')?.focus(),50);
+  <div class="row"><button class="btn red">Unlock</button>${f.bio?'<button type="button" class="ghost" id="ub">Use Face ID</button>':''}<button type="button" class="ghost" data-act="close">Cancel</button></div></form>`);
+  if(!f.bio)setTimeout(()=>$('#up')?.focus(),50);
   $('#uf').onsubmit=async e=>{e.preventDefault();
-    if(await sha(f.salt+':'+$('#up').value)===f.hash){S.open.add(f.id);S.folder=f.id;close();render()}
+    if(await sha(f.salt+':'+$('#up').value)===f.hash)unlockWith(f);
     else{$('#up').value='';err('Wrong password.')}};
+  if(f.bio)$('#ub').onclick=async()=>{if(await bioCheck(f))unlockWith(f);else err("Face ID didn't unlock it. Try again or use your password.")};
 }
 
 function bookSheet(b){
@@ -415,7 +436,8 @@ document.addEventListener('click',e=>{
     case 'home':S.folder=null;return render();
     case 'read':return openBook(id);
     case 'bedit':{const b=S.books.find(x=>x.id===id);return b&&bookSheet(b)}
-    case 'fopen':{const f=fById(id);if(!f)return;if(locked(f.id))return unlockSheet(f);S.folder=f.id;S.q='';$('#q').value='';scrollTo(0,0);return render()}
+    case 'fopen':{const f=fById(id);if(!f)return;
+      if(locked(f.id)){if(f.bio&&canBio){bioCheck(f).then(ok=>ok?unlockWith(f):unlockSheet(f));return}return unlockSheet(f)}S.folder=f.id;S.q='';$('#q').value='';scrollTo(0,0);return render()}
     case 'fedit':return folderSheet(fById(S.folder));
     case 'relock':S.open.delete(S.folder);S.folder=null;return render();
   }
