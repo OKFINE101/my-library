@@ -73,6 +73,9 @@ main{padding:6px max(4vw,16px) 40px}
 .ft .t{margin-top:10px}
 .lock .stack{background:var(--ink);border-radius:6px;display:grid;place-items:center;box-shadow:0 8px 18px var(--shade)}
 .lock .stack svg{width:42%;color:var(--bg)}
+.ft.blank .stack{background:none;box-shadow:none}
+.ft.blank:active .stack{transform:none}
+.ft.blank:focus-visible{outline:none}
 .cont{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(260px,340px);gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:6px}
 .cc{scroll-snap-align:start;display:flex;gap:14px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;text-align:start}
 .cc img{width:64px;aspect-ratio:2/3;object-fit:cover;border-radius:4px;flex:none;background:var(--line)}
@@ -215,7 +218,7 @@ const card=b=>{const n=b.count||0,p=Math.min(n,(b.page||0)+1),pct=n?Math.round(p
   <div class="meta"><span class="t">${esc(b.title)}</span><button class="dots" data-act="bedit" data-id="${esc(b.id)}" aria-label="Options for ${esc(b.title)}">⋯</button></div>
   <div class="bar"><i style="width:${b.read?pct:0}%"></i></div><span class="pp">${b.read?`Page ${p} of ${n}`:`${n} pages · new`}</span></article>`};
 const ftile=f=>{const bs=S.books.filter(b=>b.folder===f.id).sort(byTitle);
-  if(f.hidden)return `<button class="ft lock" data-act="fopen" data-id="${esc(f.id)}"><span class="stack">${lockSvg}</span><span class="t">${esc(f.name)}</span><span class="pp">${S.open.has(f.id)?'Private · unlocked':'Private · tap to unlock'}</span></button>`;
+  if(f.hidden)return `<button class="ft blank" data-act="fopen" data-id="${esc(f.id)}" aria-label="Empty"><span class="stack"></span><span class="t">&nbsp;</span><span class="pp">&nbsp;</span></button>`;
   const imgs=bs.slice(0,3).map((b,i)=>`<img class="s${i}" src="${esc(coverURL(b))}" alt="">`).join('')||'<span class="none"></span>';
   return `<button class="ft" data-act="fopen" data-id="${esc(f.id)}"><span class="stack">${imgs}<span class="badge">${bs.length}</span></span><span class="t">${esc(f.name)}</span><span class="pp">${bs.length} book${bs.length==1?'':'s'}${f.hidden?' · unlocked':''}</span></button>`};
 const empty=(t,s)=>`<div class="empty"><svg viewBox="0 0 120 80" aria-hidden="true"><rect x="14" y="10" width="26" height="62" rx="3" fill="var(--line)"/><rect x="44" y="4" width="26" height="68" rx="3" fill="var(--red)"/><rect x="74" y="16" width="26" height="56" rx="3" fill="var(--line)"/><rect x="6" y="72" width="108" height="5" rx="2" fill="var(--mute)"/></svg><b>${esc(t)}</b>${esc(s)}</div>`;
@@ -239,17 +242,19 @@ async function render(){
   }
   if(!S.books.length&&!S.folders.length){main.innerHTML=empty('Your shelf is empty','Tap Add books to bring in CBZ, CBR, PDF or EPUB comics. Covers appear automatically.');return foot()}
   const recent=vis.filter(b=>b.read&&(b.page||0)<(b.count||1)-1).sort((a,b)=>b.read-a.read).slice(0,8);
-  const fs=[...S.folders].sort((a,b)=>coll.compare(a.name,b.name));
+  const fs=[...S.folders].sort((a,b)=>(!!a.hidden-!!b.hidden)||coll.compare(a.name,b.name));
+  const shown=fs.filter(f=>!f.hidden).length;
   const loose=S.books.filter(b=>!fById(b.folder)).sort(byTitle);
   main.innerHTML=
     (recent.length?`<h2 class="sec">Continue reading</h2><div class="cont">${recent.map(b=>`<button class="cc" data-act="read" data-id="${esc(b.id)}"><img src="${esc(coverURL(b))}" alt=""><span><b>${esc(b.title)}</b><span class="pp">Page ${(b.page||0)+1} of ${b.count}</span></span></button>`).join('')}</div>`:'')+
-    (fs.length?`<h2 class="sec">Folders <small>${fs.length}</small></h2><div class="grid">${fs.map(ftile).join('')}</div>`:'')+
+    (fs.length?`<h2 class="sec">${shown?`Folders <small>${shown}</small>`:'&nbsp;'}</h2><div class="grid">${fs.map(ftile).join('')}</div>`:'')+
     (loose.length?`<h2 class="sec">Books <small>${loose.length}</small></h2><div class="grid">${loose.map(card).join('')}</div>`:'');
   foot();
 }
 async function foot(){
   try{const e=await navigator.storage.estimate();const p=document.createElement('p');p.className='foot';
-    p.textContent=`${S.books.length} book${S.books.length==1?'':'s'} · ${fmt(e.usage||0)} used on this iPad`;$('#main').append(p)}catch{}
+    const n=S.books.filter(b=>!fById(b.folder)?.hidden).length;
+    p.textContent=`${n} book${n==1?'':'s'} · ${fmt(e.usage||0)} used on this iPad`;$('#main').append(p)}catch{}
 }
 
 /* ---------- sheets ---------- */
@@ -258,7 +263,7 @@ function sheet(html){$('#sh').innerHTML=html;$('#sheet').hidden=false;const i=$(
 function close(){if(busy)return;$('#sheet').hidden=true;$('#sh').innerHTML=''}
 const err=m=>{const e=$('#er');if(e)e.textContent=m;return false};
 let tt;function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,2600)}
-const folderOpts=sel=>`<option value="">No folder</option>`+[...S.folders].sort((a,b)=>coll.compare(a.name,b.name)).map(f=>`<option value="${esc(f.id)}"${f.id===sel?' selected':''}>${esc(f.name)}${f.hidden?' (private)':''}</option>`).join('');
+const folderOpts=sel=>`<option value="">No folder</option>`+[...S.folders].filter(f=>!f.hidden||S.open.has(f.id)||f.id===sel).sort((a,b)=>coll.compare(a.name,b.name)).map(f=>`<option value="${esc(f.id)}"${f.id===sel?' selected':''}>${esc(f.name)}${f.hidden?' (private)':''}</option>`).join('');
 
 function addSheet(){
   sheet(`<h3>Add books</h3><p class="note">CBZ, CBR, CB7, PDF, comic EPUB or images. Pick several volumes at once. The first page of each becomes its cover.</p>
