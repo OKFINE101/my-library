@@ -39,11 +39,20 @@ button{cursor:pointer}
 .btn{min-height:44px;padding:0 18px;border:0;border-radius:12px;background:var(--ink);color:var(--bg);font-weight:700}
 .btn.red{background:var(--red);color:#fff}
 .ghost{min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:12px;background:var(--card);font-weight:600}
+.pickbar{position:sticky;top:0;background:var(--bg);z-index:5;padding:8px 0 12px}
+.pickrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
+#picked{flex:1;white-space:nowrap}
+#pack:disabled{opacity:.45;cursor:default}
+.pick{cursor:pointer;overflow-wrap:anywhere}
+.pick .cv{margin-bottom:8px}
+.pick input{position:absolute;top:6px;right:6px;width:26px;height:26px;accent-color:var(--red);cursor:pointer}
+.pick:has(:checked) .cv{outline:3px solid var(--red);outline-offset:2px}
 .search{padding:0 max(4vw,16px) 6px}
 .search input{width:100%;min-height:46px;border:1px solid var(--line);border-radius:12px;background:var(--card);padding:0 14px;font-size:16px}
 </style>
 <header class="top">
   <h1><i aria-hidden="true"></i>My Library</h1>
+  <button class="ghost" data-act="choose">Select</button>
   <button class="ghost" data-act="newfolder">New folder</button>
   <button class="btn red" data-act="add">Add books</button>
 </header>
@@ -256,7 +265,7 @@ async function render(){
 async function foot(){
   try{const e=await navigator.storage.estimate();const p=document.createElement('p');p.className='foot';
     const n=S.books.filter(b=>!fById(b.folder)?.hidden).length;
-    p.textContent=`${n} book${n==1?'':'s'} · ${fmt(e.usage||0)} used on this iPad · app v3`;$('#main').append(p)}catch{}
+    p.textContent=`${n} book${n==1?'':'s'} · ${fmt(e.usage||0)} used on this iPad · app v4`;$('#main').append(p)}catch{}
 }
 
 /* ---------- sheets ---------- */
@@ -477,10 +486,133 @@ document.addEventListener('keydown',e=>{
   if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();go(R.i+(((e.key==='ArrowRight')!==rtl())?1:-1),true)}
 });
 
+/* Select and export. The outer ZIP holds one independent CBZ per book.
+   Build from Blob parts, reading one chunk at a time on memory-limited iPads. */
+let picker=null;
+function chooseBooks(){
+  clearTimeout(qt);
+  const q=$('#q').value.trim().toLowerCase();
+  const f=fById(S.folder);
+  const list=S.books.filter(b=>{
+    if(f&&!q)return b.folder===f.id&&!locked(f.id);
+    const folder=fById(b.folder);
+    return !folder?.hidden&&(!q||b.title.toLowerCase().includes(q)||(folder?.name||'').toLowerCase().includes(q));
+  }).sort(byTitle);
+  if(!list.length)return toast('No books to select here.');
+  picker={list,chosen:new Set(),private:!!f?.hidden};
+  $('.top').hidden=$('.search').hidden=true;
+  $('#main').innerHTML=`<div class="pickbar">
+    <div class="fhead"><h2>${q?'Search results':f?esc(f.name):'All regular books'}</h2>
+    <button class="ghost" id="stopPick">Cancel</button></div>
+    <div class="pickrow"><button class="ghost" id="pickAll">Select All</button>
+    <b id="picked" aria-live="polite"></b><button class="btn red" id="pack" disabled>Export Selected</button></div></div>
+    <p class="note">${f&&!q?'Only books in this folder.':'Open a private folder to export its books separately.'} Saves a ZIP of CBZ books. Reading progress stays on this device.</p>
+    <div class="grid">${list.map((b,i)=>`<label class="bk pick">
+    <span class="cv"><img src="${esc(coverURL(b))}" alt=""><input type="checkbox" value="${i}"></span>
+    <span class="t">${esc(b.title)}</span><span class="pp">${b.count} pages</span></label>`).join('')}</div>`;
+  const boxes=[...document.querySelectorAll('.pick input')], chosen=picker.chosen;
+  function update(){
+    $('#picked').textContent=chosen.size+' of '+list.length;
+    $('#pickAll').textContent=chosen.size===list.length?'Deselect All':'Select All';
+    $('#pack').disabled=!chosen.size;
+  }
+  boxes.forEach((el,i)=>el.onchange=()=>{if(el.checked)chosen.add(i);else chosen.delete(i);update()});
+  $('#pickAll').onclick=()=>{
+    const all=chosen.size!==list.length;chosen.clear();
+    boxes.forEach((el,i)=>{el.checked=all;if(all)chosen.add(i)});update()
+  };
+  $('#stopPick').onclick=endPick;
+  $('#pack').onclick=()=>packBooks(picker,list.filter((_,i)=>chosen.has(i)));
+  update();scrollTo(0,0);
+}
+function endPick(){
+  picker=null;$('.top').hidden=$('.search').hidden=false;close();render();scrollTo(0,0);
+}
+const crcTable=Uint32Array.from({length:256},(_,i)=>{
+  for(let j=0;j<8;j++)i=i&1?0xedb88320^(i>>>1):i>>>1;
+  return i>>>0;
+});
+async function storedZip(entries,active){
+  const body=[],directory=[];let offset=0,central=0;
+  const tooBig=()=>{throw Error('Archive too large. Select fewer books at a time.')};
+  if(entries.length>=65535)tooBig();
+  for(const [name,blob] of entries){
+    const bytes=new TextEncoder().encode(name),size=blob.size;
+    if(offset+size+bytes.length+30>=0xffffffff)tooBig();
+    let crc=-1;
+    for(let i=0;i<size;i+=1048576){
+      if(!active())throw Error('Stopped');
+      const data=new Uint8Array(await blob.slice(i,i+1048576).arrayBuffer());
+      for(let j=0;j<data.length;j++)crc=crcTable[(crc^data[j])&255]^(crc>>>8);
+    }
+    const h=new DataView(new ArrayBuffer(30));
+    h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x800,true);
+    h.setUint16(12,33,true);h.setUint32(14,~crc,true);
+    h.setUint32(18,size,true);h.setUint32(22,size,true);h.setUint16(26,bytes.length,true);
+    const d=new DataView(new ArrayBuffer(46));
+    d.setUint32(0,0x02014b50,true);d.setUint16(4,20,true);
+    new Uint8Array(d.buffer,6,26).set(new Uint8Array(h.buffer,4));
+    d.setUint32(42,offset,true);
+    body.push(h.buffer,bytes,blob);directory.push(d.buffer,bytes);
+    offset+=30+bytes.length+size;central+=46+bytes.length;
+  }
+  if(offset+central+22>=0xffffffff)tooBig();
+  const end=new DataView(new ArrayBuffer(22));
+  end.setUint32(0,0x06054b50,true);end.setUint16(8,entries.length,true);end.setUint16(10,entries.length,true);
+  end.setUint32(12,central,true);end.setUint32(16,offset,true);
+  return new Blob([...body,...directory,end.buffer],{type:'application/zip'});
+}
+async function packBooks(session,books){
+  if(busy||!books.length)return;
+  busy=true;let stopped=false;
+  const active=()=>picker===session&&!stopped;
+  sheet('<h3>Preparing books</h3><p id="packing" role="status"></p><p class="note">Keep this screen open until your ZIP is ready.</p><button class="ghost" id="stopPack">Cancel</button>');
+  $('#stopPack').onclick=()=>{stopped=true;busy=false;close()};
+  try{
+    const files=[],names=new Set();
+    for(const [j,b] of books.entries()){
+      if(!active())return;
+      $('#packing').textContent='Book '+(j+1)+' of '+books.length+' · '+b.title;
+      const pages=[];
+      if(!b.count)throw Error('Empty book: '+b.title);
+      for(let i=0;i<b.count;i++){
+        if(!active())return;
+        const p=await getPage(b.id,i);
+        if(!p?.size)throw Error('Missing page '+(i+1)+' in '+b.title+'. No ZIP saved.');
+        const ext=Object.keys(MIME).find(k=>MIME[k]===p.type)||'jpg';
+        pages.push([String(i+1).padStart(String(b.count).length,'0')+'.'+ext,p]);
+      }
+      const base=Array.from(b.title.replace(/[^\p{L}\p{N} ._()-]+/gu,' ').trim()).slice(0,60).join('')||'Book';
+      let name=base+'.cbz',k=2;
+      while(names.has(name.toLowerCase()))name=base+' ('+(k++)+').cbz';
+      names.add(name.toLowerCase());
+      files.push([name,await storedZip(pages,active)]);
+    }
+    if(!active())return;
+    $('#packing').textContent='Finishing ZIP…';
+    const zip=await storedZip(files,active);
+    if(!active())return;
+    const file=new File([zip],'mangas.zip',{type:'application/zip'});
+    busy=false;
+    sheet(`<h3>mangas.zip is ready</h3><p>${files.length} book${files.length===1?'':'s'} · ${fmt(file.size)}</p>
+      <p class="note">Save to Files, then choose a folder. This ZIP is unencrypted.</p>
+      <div class="row"><button class="btn red" id="shareZip">Share or save</button><button class="ghost" id="getZip">Download ZIP</button><button class="ghost" id="finishZip">Done</button></div><p id="er" role="status"></p>`);
+    let share=false;try{share=navigator.canShare?.({files:[file]})}catch{}
+    $('#shareZip').hidden=!share;
+    $('#shareZip').onclick=async()=>{try{await navigator.share({files:[file]})}catch(e){if(e.name!=='AbortError'&&active())err('Try Download ZIP instead.')}};
+    $('#getZip').onclick=()=>{
+      const a=document.createElement('a'),url=URL.createObjectURL(file);
+      a.download=file.name;a.href=url;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),120000);
+    };
+    $('#finishZip').onclick=endPick;
+  }catch(e){if(active()){busy=false;close();toast(e.message||'Try a smaller selection.')}}
+}
+
 /* ---------- events ---------- */
 document.addEventListener('click',e=>{
   const t=e.target.closest('[data-act]');if(!t)return;const id=t.dataset.id;
   switch(t.dataset.act){
+    case 'choose':return chooseBooks();
     case 'add':return addSheet();
     case 'newfolder':return folderSheet(null);
     case 'close':return close();
@@ -498,6 +630,7 @@ let qt;$('#q').addEventListener('input',e=>{clearTimeout(qt);qt=setTimeout(()=>{
 document.addEventListener('visibilitychange',()=>{
   if(document.visibilityState!=='hidden')return;
   if(R)save(R);
+  if(picker?.private){busy=false;endPick()}
   if(!S.open.size)return;
   if(R&&fById(R.b.folder)?.hidden)closeReader();
   S.open.clear();if(!$('#sheet').hidden&&!busy)close();render();
