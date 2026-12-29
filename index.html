@@ -265,7 +265,7 @@ async function render(){
 async function foot(){
   try{const e=await navigator.storage.estimate();const p=document.createElement('p');p.className='foot';
     const n=S.books.filter(b=>!fById(b.folder)?.hidden).length;
-    p.textContent=`${n} book${n==1?'':'s'} · ${fmt(e.usage||0)} used on this iPad · app v5`;$('#main').append(p)}catch{}
+    p.textContent=`${n} book${n==1?'':'s'} · ${fmt(e.usage||0)} used on this iPad · app v5.1`;$('#main').append(p)}catch{}
 }
 
 /* ---------- sheets ---------- */
@@ -437,7 +437,7 @@ async function exportBook(b){
 /* ---------- reader ---------- */
 const rs=$('#rs'),rd=$('#rd');
 let R=null,saveT=0;
-const rtl=()=>{try{return localStorage.getItem('ml.dir')!=='ltr'}catch{return true}};
+const rtl=()=>{try{return localStorage.getItem('ml.dir')==='rtl'}catch{return false}};
 const dirLabel=()=>$('#rdir').textContent=rtl()?'Right to left':'Left to right';
 let hold=null,holdT=0,lastW=0;
 /* size the reader to the real screen (iPad home-screen apps can keep the old height after turning) */
