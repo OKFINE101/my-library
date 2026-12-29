@@ -42,7 +42,7 @@ button{cursor:pointer}
 .pickbar{position:sticky;top:0;background:var(--bg);z-index:5;padding:8px 0 12px}
 .pickrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
 #picked{flex:1;white-space:nowrap}
-#pack:disabled{opacity:.45;cursor:default}
+#pack:disabled,#removeBooks:disabled{opacity:.45;cursor:default}
 .pick{cursor:pointer;overflow-wrap:anywhere}
 .pick .cv{margin-bottom:8px}
 .pick input{position:absolute;top:6px;right:6px;width:26px;height:26px;accent-color:var(--red);cursor:pointer}
@@ -265,7 +265,7 @@ async function render(){
 async function foot(){
   try{const e=await navigator.storage.estimate();const p=document.createElement('p');p.className='foot';
     const n=S.books.filter(b=>!fById(b.folder)?.hidden).length;
-    p.textContent=`${n} book${n==1?'':'s'} · ${fmt(e.usage||0)} used on this iPad · app v4`;$('#main').append(p)}catch{}
+    p.textContent=`${n} book${n==1?'':'s'} · ${fmt(e.usage||0)} used on this iPad · app v5`;$('#main').append(p)}catch{}
 }
 
 /* ---------- sheets ---------- */
@@ -505,7 +505,7 @@ function chooseBooks(){
     <div class="fhead"><h2>${q?'Search results':f?esc(f.name):'All regular books'}</h2>
     <button class="ghost" id="stopPick">Cancel</button></div>
     <div class="pickrow"><button class="ghost" id="pickAll">Select All</button>
-    <b id="picked" aria-live="polite"></b><button class="btn red" id="pack" disabled>Export Selected</button></div></div>
+    <b id="picked" aria-live="polite"></b><button class="btn red" id="pack" disabled>Export Selected</button><button class="ghost danger" id="removeBooks" disabled>Delete Selected</button></div></div>
     <p class="note">${f&&!q?'Only books in this folder.':'Open a private folder to export its books separately.'} Saves a ZIP of CBZ books. Reading progress stays on this device.</p>
     <div class="grid">${list.map((b,i)=>`<label class="bk pick">
     <span class="cv"><img src="${esc(coverURL(b))}" alt=""><input type="checkbox" value="${i}"></span>
@@ -514,7 +514,7 @@ function chooseBooks(){
   function update(){
     $('#picked').textContent=chosen.size+' of '+list.length;
     $('#pickAll').textContent=chosen.size===list.length?'Deselect All':'Select All';
-    $('#pack').disabled=!chosen.size;
+    $('#pack').disabled=$('#removeBooks').disabled=!chosen.size;
   }
   boxes.forEach((el,i)=>el.onchange=()=>{if(el.checked)chosen.add(i);else chosen.delete(i);update()});
   $('#pickAll').onclick=()=>{
@@ -522,9 +522,51 @@ function chooseBooks(){
     boxes.forEach((el,i)=>{el.checked=all;if(all)chosen.add(i)});update()
   };
   $('#stopPick').onclick=endPick;
+  $('#removeBooks').onclick=()=>confirmDelete(picker,list.filter((_,i)=>chosen.has(i)));
   $('#pack').onclick=()=>packBooks(picker,list.filter((_,i)=>chosen.has(i)));
   update();scrollTo(0,0);
 }
+function confirmDelete(session,books){
+  if(!session||picker!==session||busy||!books.length)return;
+  const label=books.length===1?'1 book':books.length+' books';
+  const scope=S.folder?fById(S.folder)?.name:S.q?'Search results':'All regular books';
+  sheet(`<h3>Delete ${label}?</h3>
+    <p>From ${esc(scope)} on this device. This permanently removes the selected books, their pages and reading progress from My Library. Saved files and exports stay intact.</p>
+    <ul style="max-height:28vh;overflow:auto;overflow-wrap:anywhere">${books.map(b=>'<li>'+esc(b.title)+'</li>').join('')}</ul>
+    <p class="err" id="er" role="alert"></p>
+    <div class="row"><button class="ghost" data-act="close" id="keepBooks">Cancel</button>
+    <button class="btn red" id="confirmBooks">Delete ${label}</button></div>`);
+  $('#keepBooks').focus();
+  $('#confirmBooks').onclick=async e=>{
+    if(busy||picker!==session||books.some(b=>locked(b.folder)))return;
+    busy=true;e.currentTarget.disabled=true;e.currentTarget.textContent='Deleting…';
+    $('#keepBooks').disabled=true;
+    try{
+      const db=await idb;
+      if(picker!==session)return;
+      // Commit the books and their page ranges together or leave both unchanged.
+      await new Promise((resolve,reject)=>{
+        const tr=db.transaction(['books','pages'],'readwrite');
+        tr.oncomplete=resolve;tr.onabort=()=>reject(tr.error);
+        try{
+          for(const b of books){
+            tr.objectStore('books').delete(b.id);
+            tr.objectStore('pages').delete(IDBKeyRange.bound(b.id+':',b.id+':\uffff'));
+          }
+        }catch(ex){tr.abort();reject(ex)}
+      });
+    }catch{
+      if(picker===session){busy=false;close();toast('Delete failed. No books were removed.')}
+      return;
+    }
+    const ids=new Set(books.map(b=>b.id));
+    for(const id of ids)forget(id);
+    S.books=S.books.filter(b=>!ids.has(b.id));
+    if(picker===session){busy=false;endPick();toast('Deleted '+label)}
+    else if(!picker)render();
+  };
+}
+
 function endPick(){
   picker=null;$('.top').hidden=$('.search').hidden=false;close();render();scrollTo(0,0);
 }
